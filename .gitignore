@@ -23,6 +23,7 @@ data/
 tools/jadx/
 tools/apktool/
 tools/rea/
+tools/ghidra/
 
 # Downloaded / heavy local binaries placed into tools/bin
 tools/bin/*
