@@ -453,4 +453,142 @@
 
   pollMetrics();
   setInterval(pollMetrics, intervalMs);
+
+  // Create-project upload with live progress, ETA, cancel and visible server errors
+  const newProjectForm = document.getElementById("new-project-form");
+  if (newProjectForm) {
+    const submitBtn = document.getElementById("new-project-submit");
+    const cancelBtn = document.getElementById("new-project-cancel");
+    const abortBtn = document.getElementById("upload-abort");
+    const errBox = document.getElementById("new-project-error");
+    const progressWrap = document.getElementById("upload-progress");
+    const progressBar = document.getElementById("upload-bar");
+    const progressPct = document.getElementById("upload-pct");
+    const progressDetail = document.getElementById("upload-detail");
+    const sampleInput = document.getElementById("sample");
+    const sampleHint = document.getElementById("sample-hint");
+    let activeXhr = null;
+
+    function formatBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KiB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+    }
+    function formatEta(sec) {
+      if (sec < 60) return `${Math.ceil(sec)}s`;
+      const min = Math.ceil(sec / 60);
+      return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h ${min % 60}min`;
+    }
+    function modalError(msg) {
+      errBox.textContent = msg;
+      errBox.hidden = false;
+    }
+    function resetUploadUI() {
+      activeXhr = null;
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Criar";
+      abortBtn.hidden = true;
+      cancelBtn.hidden = false;
+      progressWrap.hidden = true;
+      progressBar.style.width = "0%";
+    }
+
+    if (sampleInput && sampleHint) {
+      sampleInput.addEventListener("change", () => {
+        const f = sampleInput.files && sampleInput.files[0];
+        if (!f) { sampleHint.hidden = true; return; }
+        const mib = f.size / (1024 * 1024);
+        sampleHint.textContent = mib > 20
+          ? `${formatBytes(f.size)} — pelo túnel SSM (~200 KB/s) pode levar ~${formatEta((mib / 0.2) * 60)}.`
+          : `${formatBytes(f.size)} selecionados`;
+        sampleHint.hidden = false;
+      });
+    }
+
+    if (abortBtn) abortBtn.addEventListener("click", () => { if (activeXhr) activeXhr.abort(); });
+    const dlg = newProjectForm.closest("dialog");
+    if (dlg) dlg.addEventListener("close", () => { if (activeXhr) activeXhr.abort(); resetUploadUI(); });
+
+    newProjectForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      errBox.hidden = true;
+      const fd = new FormData(newProjectForm);
+      const total = sampleInput.files && sampleInput.files[0] ? sampleInput.files[0].size : 0;
+      const xhr = new XMLHttpRequest();
+      activeXhr = xhr;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Enviando…";
+      cancelBtn.hidden = true;
+      abortBtn.hidden = false;
+      progressWrap.hidden = false;
+      progressBar.style.width = "2%";
+      progressPct.textContent = "0%";
+      progressDetail.textContent = total ? `0 / ${formatBytes(total)}` : "Criando projeto…";
+      let lastLoaded = 0, lastTs = performance.now(), speedBps = 0;
+
+      xhr.upload.addEventListener("progress", (ev) => {
+        const loaded = ev.loaded;
+        const len = ev.lengthComputable && ev.total ? ev.total : total;
+        if (!len) return;
+        const now = performance.now();
+        const dt = (now - lastTs) / 1000;
+        if (dt >= 0.4) {
+          const inst = Math.max(0, (loaded - lastLoaded) / dt);
+          speedBps = speedBps ? speedBps * 0.6 + inst * 0.4 : inst;
+          lastLoaded = loaded;
+          lastTs = now;
+        }
+        const pct = Math.min(100, (loaded / len) * 100);
+        progressBar.style.width = `${pct.toFixed(1)}%`;
+        progressPct.textContent = `${pct.toFixed(0)}%`;
+        const eta = speedBps > 1024 && len > loaded ? formatEta((len - loaded) / speedBps) : "";
+        progressDetail.textContent = `${formatBytes(loaded)} / ${formatBytes(len)}` +
+          (speedBps > 1024 ? ` · ${formatBytes(speedBps)}/s` : "") +
+          (eta ? ` · ~${eta}` : "");
+      });
+      xhr.addEventListener("load", () => {
+        let payload = null;
+        try { payload = JSON.parse(xhr.responseText); } catch { /* HTML error page */ }
+        if (xhr.status >= 200 && xhr.status < 300 && payload && payload.ok && payload.url) {
+          location.href = payload.url;
+          return;
+        }
+        resetUploadUI();
+        modalError((payload && payload.error) || `Falha ao criar projeto (HTTP ${xhr.status}). Veja /system → Log do serviço.`);
+      });
+      xhr.addEventListener("error", () => {
+        resetUploadUI();
+        modalError("Conexão perdida durante o envio. Verifique o túnel SSM e tente novamente.");
+      });
+      xhr.addEventListener("abort", () => {
+        resetUploadUI();
+        modalError("Envio interrompido. Nenhum projeto foi criado.");
+      });
+      xhr.open("POST", newProjectForm.action, true);
+      xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+      xhr.send(fd);
+    });
+  }
+
+  // Service log viewer on /system
+  const logPre = document.getElementById("service-logs");
+  const logSource = document.getElementById("service-logs-source");
+  const logRefresh = document.getElementById("service-logs-refresh");
+  async function refreshServiceLogs() {
+    if (!logPre) return;
+    if (logRefresh) logRefresh.disabled = true;
+    try {
+      const res = await fetch("/api/service-logs", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      logPre.textContent = (data.lines || []).join("\n") || "(sem entradas)";
+      if (logSource) logSource.textContent = `· ${data.source}`;
+    } catch (err) {
+      logPre.textContent = `Erro ao consultar logs: ${err.message || err}`;
+    } finally {
+      if (logRefresh) logRefresh.disabled = false;
+    }
+  }
+  if (logRefresh) logRefresh.addEventListener("click", refreshServiceLogs);
+  if (logPre) refreshServiceLogs();
 })();

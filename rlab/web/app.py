@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import shutil
+import subprocess
 import tempfile
-from collections import Counter, defaultdict
+import time
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus, urlparse
 
 import anyio
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -48,8 +51,33 @@ from rlab.pipelines.web import run_web_analysis
 WEB_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
-ASSET_VERSION = "20261228-2"
+ASSET_VERSION = "20261228-3"
 MAX_UPLOAD_BYTES = int(os.environ.get("RLAB_MAX_UPLOAD_MB", "512")) * 1024 * 1024
+
+LOG_BUFFER: deque[str] = deque(maxlen=200)
+_LOG_LOGGER = logging.getLogger("reverselab")
+
+
+class _MemoryLogHandler(logging.Handler):
+    """Keeps recent application events available in the Web UI for diagnostics."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            LOG_BUFFER.append(self.format(record))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+if not any(isinstance(h, _MemoryLogHandler) for h in _LOG_LOGGER.handlers):
+    _LOG_LOGGER.setLevel(logging.INFO)
+    _LOG_LOGGER.propagate = False
+    _handler = _MemoryLogHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", "%H:%M:%S"))
+    _LOG_LOGGER.addHandler(_handler)
+    _stream = logging.StreamHandler()
+    _stream.setFormatter(logging.Formatter("[%(levelname)s] %(name)s: %(message)s"))
+    _LOG_LOGGER.addHandler(_stream)
+logger = logging.getLogger("reverselab.web")
 
 
 def _read_json_safe(path: Path) -> dict[str, Any] | None:
@@ -111,7 +139,22 @@ def create_app(root: Path | None = None) -> FastAPI:
                 origin_host = ""
             if origin_host != (request.url.hostname or "").lower():
                 return JSONResponse({"ok": False, "error": "Origem não permitida."}, status_code=403)
-        return await call_next(request)
+        started = time.monotonic()
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("Erro não tratado em %s %s", request.method, request.url.path)
+            raise
+        elapsed = time.monotonic() - started
+        if response.status_code >= 400 or request.method == "POST" or elapsed > 2.0:
+            logger.info(
+                "%s %s -> %d (%.2fs)",
+                request.method,
+                request.url.path,
+                response.status_code,
+                elapsed,
+            )
+        return response
 
     def _shared(r: Path, active_nav: str, active_slug: str = "") -> dict[str, Any]:
         return {
@@ -304,15 +347,25 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     @app.post("/projects")
     async def create_project_route(
+        request: Request,
         name: str = Form(...),
         isolation: str = Form(""),
         target_type: str = Form("auto"),
         description: str = Form(""),
         sample: UploadFile | None = File(None),
-    ) -> RedirectResponse:
+    ) -> Response:
+        started = time.monotonic()
+        is_xhr = request.headers.get("x-requested-with") == "XMLHttpRequest"
         r = _current_root()
         cfg = load_settings(r)
         eff_isolation = isolation or cfg["default_isolation"]
+        logger.info(
+            "Criação de projeto iniciada: name=%r target=%s isolation=%s sample=%s",
+            name,
+            target_type,
+            eff_isolation,
+            sample.filename if sample else None,
+        )
         tmp_dir: Path | None = None
         sample_path: Path | None = None
         try:
@@ -329,6 +382,7 @@ def create_app(root: Path | None = None) -> FastAPI:
                         if written > MAX_UPLOAD_BYTES:
                             raise ValueError(f"Amostra excede o limite de {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB.")
                         out.write(chunk)
+                logger.info("Amostra recebida: %s (%d bytes em %.1fs)", safe_name, written, time.monotonic() - started)
 
             project = await anyio.to_thread.run_sync(
                 lambda: create_project(
@@ -340,9 +394,17 @@ def create_app(root: Path | None = None) -> FastAPI:
                     root=r,
                 )
             )
-            return RedirectResponse(url=f"/projects/{project.slug}?msg={quote_plus('Projeto criado.')}", status_code=303)
-        except (ValueError, FileExistsError, FileNotFoundError) as exc:
-            return RedirectResponse(url=f"/?err={quote_plus(str(exc))}", status_code=303)
+            url = f"/projects/{project.slug}?msg={quote_plus('Projeto criado.')}"
+            logger.info("Projeto criado: %s em %.1fs", project.slug, time.monotonic() - started)
+            if is_xhr:
+                return JSONResponse({"ok": True, "url": url}, status_code=201)
+            return RedirectResponse(url=url, status_code=303)
+        except Exception as exc:  # noqa: BLE001
+            msg = str(exc) or exc.__class__.__name__
+            logger.exception("Falha ao criar projeto %r: %s", name, msg)
+            if is_xhr:
+                return JSONResponse({"ok": False, "error": msg}, status_code=400)
+            return RedirectResponse(url=f"/?err={quote_plus(msg[:400])}", status_code=303)
         finally:
             if tmp_dir and tmp_dir.exists():
                 shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -662,5 +724,26 @@ def create_app(root: Path | None = None) -> FastAPI:
     def health() -> dict[str, Any]:
         r = _current_root()
         return {"status": "ok", "root": str(r), "resources": get_system_resources(r)}
+
+    @app.get("/api/service-logs")
+    def api_service_logs() -> JSONResponse:
+        lines = list(LOG_BUFFER)
+        source = "memória"
+        try:
+            proc = subprocess.run(
+                ["journalctl", "-u", "reverselab", "-n", "80", "--no-pager", "-o", "cat"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                journal_lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+                if len(journal_lines) >= len(lines):
+                    lines = journal_lines
+                    source = "journalctl -u reverselab"
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return JSONResponse({"ok": True, "source": source, "lines": lines[-120:]})
 
     return app

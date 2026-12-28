@@ -76,7 +76,9 @@
     <button type="button" class="btn btn-sm" data-close-dialog>Fechar</button>
   </div>
   <div class="modal-body">
-    <form method="post" action="/projects" enctype="multipart/form-data">
+    <form id="new-project-form" method="post" action="/projects" enctype="multipart/form-data">
+      <div id="new-project-error" class="alert alert-err" role="alert" hidden></div>
+
       <label class="field-label" for="name">Nome</label>
       <input id="name" name="name" type="text" placeholder="ex.: analise-apk" required>
 
@@ -104,13 +106,25 @@
 
       <label class="field-label" for="sample">Amostra (read-only 0444)</label>
       <input id="sample" name="sample" type="file">
+      <div id="sample-hint" class="muted mono" style="margin-top:0.35rem;" hidden></div>
 
       <label class="field-label" for="description">Descrição</label>
       <input id="description" name="description" type="text" placeholder="Opcional">
 
+      <div id="upload-progress" hidden style="margin-top:0.9rem;">
+        <div style="display:flex; justify-content:space-between; gap:0.5rem; align-items:baseline;">
+          <span class="mono" id="upload-pct">0%</span>
+          <span class="muted mono" id="upload-detail">Enviando…</span>
+        </div>
+        <div class="big-meter" style="margin:0.4rem 0 0;">
+          <div id="upload-bar" class="big-meter-seg seg-cpu" style="width:0%"></div>
+        </div>
+      </div>
+
       <div class="modal-foot">
-        <button type="button" class="btn" data-close-dialog>Cancelar</button>
-        <button type="submit" class="btn btn-primary">Criar</button>
+        <button type="button" class="btn" data-close-dialog id="new-project-cancel">Cancelar</button>
+        <button type="button" class="btn btn-danger" id="upload-abort" hidden>Interromper envio</button>
+        <button type="submit" class="btn btn-primary" id="new-project-submit">Criar</button>
       </div>
     </form>
   </div>

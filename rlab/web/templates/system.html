@@ -53,5 +53,13 @@
     <div class="big-meter"><div id="sys-swap-bar" class="big-meter-seg seg-swap" style="width:{{ metrics.swap.percent }}%"></div></div>
     <div class="muted mono" id="sys-swap-detail">{{ metrics.swap.used_mb }} / {{ metrics.swap.total_mb }} MiB usados · {{ metrics.swap.free_mb }} MiB livres</div>
   </section>
+
+  <section class="panel panel-body">
+    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+      <div class="insp-title" style="border:none; padding:0;">Log do serviço <span class="muted mono" id="service-logs-source"></span></div>
+      <button type="button" class="btn btn-sm" id="service-logs-refresh">Atualizar</button>
+    </div>
+    <pre id="service-logs" class="blueprint-pre mono muted" style="margin-top:0.6rem; font-size:0.74rem; max-height:340px;">Carregando…</pre>
+  </section>
 </main>
 {% endblock %}
