@@ -1,0 +1,21 @@
+# ReverseLab Mobile Container (Android APK/DEX analysis, on-demand rootless Podman)
+# Tune JVM heap at runtime with _JAVA_OPTIONS=-Xmx1536m
+FROM localhost/reverselab-core:latest
+
+USER root
+RUN dnf install -y --nodocs java-21-openjdk-headless curl unzip && dnf clean all
+
+ARG APKTOOL_VERSION=2.11.1
+ARG JADX_VERSION=1.5.1
+
+RUN mkdir -p /opt/mobile/jadx \
+    && curl -fsSL "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar" -o /opt/mobile/apktool.jar \
+    && printf '#!/bin/sh\nexec java -Xmx1024m -jar /opt/mobile/apktool.jar "$@"\n' > /usr/local/bin/apktool \
+    && chmod +x /usr/local/bin/apktool \
+    && curl -fsSL "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip" -o /tmp/jadx.zip \
+    && unzip -q /tmp/jadx.zip -d /opt/mobile/jadx \
+    && rm -f /tmp/jadx.zip \
+    && ln -s /opt/mobile/jadx/bin/jadx /usr/local/bin/jadx
+
+USER analyst
+WORKDIR /workspace

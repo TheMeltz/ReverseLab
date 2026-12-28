@@ -1,0 +1,249 @@
+# Shared tool catalog for ReverseLab.
+# Memory limits are tuned for low-RAM hosts (~3.6 GiB RAM total).
+
+[defaults]
+max_java_heap_mb = 1536
+default_isolation = "hybrid"
+container_engine = "podman"
+container_network = "none"
+container_memory = "1536m"
+container_pids_limit = 256
+
+# --- Layer 1: Lightweight triage & static inspection ---
+
+[[tools]]
+id = "file"
+name = "file"
+binary = "file"
+layer = "triage"
+targets = ["native", "mobile", "web", "firmware", "generic"]
+ram_class = "low"
+description = "Identificação de tipo de arquivo por magic bytes"
+
+[[tools]]
+id = "strings"
+name = "strings"
+binary = "strings"
+layer = "triage"
+targets = ["native", "mobile", "web", "firmware", "generic"]
+ram_class = "low"
+description = "Extração de strings imprimíveis"
+
+[[tools]]
+id = "objdump"
+name = "objdump"
+binary = "objdump"
+layer = "static"
+targets = ["native"]
+ram_class = "low"
+description = "Desmontagem e inspeção de seções binárias"
+
+[[tools]]
+id = "readelf"
+name = "readelf"
+binary = "readelf"
+layer = "static"
+targets = ["native"]
+ram_class = "low"
+description = "Inspeção de headers, símbolos e segmentos ELF"
+
+[[tools]]
+id = "nm"
+name = "nm"
+binary = "nm"
+layer = "static"
+targets = ["native"]
+ram_class = "low"
+description = "Listagem de símbolos de arquivos objeto/binários"
+
+[[tools]]
+id = "ldd"
+name = "ldd"
+binary = "ldd"
+layer = "static"
+targets = ["native"]
+ram_class = "low"
+description = "Dependências de bibliotecas dinâmicas ELF"
+
+[[tools]]
+id = "7z"
+name = "7-Zip"
+binary = "7z"
+layer = "extract"
+targets = ["native", "mobile", "web", "firmware", "generic"]
+ram_class = "low"
+description = "Extração de arquivos compactados, instaladores e pacotes"
+
+[[tools]]
+id = "unzip"
+name = "unzip"
+binary = "unzip"
+layer = "extract"
+targets = ["mobile", "web", "generic"]
+ram_class = "low"
+description = "Extração de APK, JAR, ZIP e pacotes web"
+
+[[tools]]
+id = "yara"
+name = "YARA"
+binary = "yara"
+layer = "triage"
+targets = ["native", "mobile", "web", "firmware", "generic"]
+ram_class = "low"
+install_hint = "sudo dnf install yara"
+description = "Classificação por regras de assinatura compartilhadas"
+
+[[tools]]
+id = "rizin"
+name = "Rizin"
+binary = "rizin"
+layer = "static"
+targets = ["native", "firmware"]
+ram_class = "low"
+install_hint = "sudo dnf install rizin"
+description = "Framework de engenharia reversa leve em CLI"
+
+[[tools]]
+id = "binwalk"
+name = "Binwalk"
+binary = "binwalk"
+layer = "extract"
+targets = ["firmware", "native", "generic"]
+ram_class = "medium"
+install_hint = "sudo dnf install binwalk"
+description = "Identificação e extração de blobs/arquivos embutidos"
+
+[[tools]]
+id = "upx"
+name = "UPX"
+binary = "upx"
+layer = "extract"
+targets = ["native"]
+ram_class = "low"
+install_hint = "sudo dnf install upx"
+description = "Detecção e descompactação de binários UPX"
+
+# --- Layer 2: Dynamic analysis & debugging ---
+
+[[tools]]
+id = "gdb"
+name = "GDB"
+binary = "gdb"
+layer = "dynamic"
+targets = ["native"]
+ram_class = "low"
+description = "Depurador nativo (recomendado usar em modo sandbox)"
+
+[[tools]]
+id = "strace"
+name = "strace"
+binary = "strace"
+layer = "dynamic"
+targets = ["native"]
+ram_class = "low"
+install_hint = "sudo dnf install strace"
+description = "Rastreamento de chamadas de sistema Linux"
+
+[[tools]]
+id = "ltrace"
+name = "ltrace"
+binary = "ltrace"
+layer = "dynamic"
+targets = ["native"]
+ram_class = "low"
+install_hint = "sudo dnf install ltrace"
+description = "Rastreamento de chamadas de biblioteca"
+
+[[tools]]
+id = "frida"
+name = "Frida"
+binary = "frida"
+layer = "dynamic"
+targets = ["mobile", "native"]
+ram_class = "medium"
+install_hint = "uv tool install frida-tools"
+description = "Instrumentação dinâmica para Android e nativo"
+
+[[tools]]
+id = "qemu-arm"
+name = "QEMU ARM"
+binary = "qemu-arm"
+layer = "dynamic"
+targets = ["firmware", "native", "mobile"]
+ram_class = "medium"
+install_hint = "sudo dnf install qemu-user"
+description = "Emulação user-mode para binários ARM"
+
+# --- Layer 3: Decompilation / Mobile / Web & Managed ---
+
+[[tools]]
+id = "java"
+name = "Java Runtime"
+binary = "java"
+layer = "runtime"
+targets = ["mobile", "web", "native"]
+ram_class = "medium"
+description = "Runtime JVM para jadx, apktool, Ghidra e CFR"
+
+[[tools]]
+id = "ghidra"
+name = "Ghidra (Headless)"
+binary = "analyzeHeadless"
+layer = "decompile"
+targets = ["native", "firmware"]
+ram_class = "high"
+max_heap_mb = 1536
+install_hint = "Instalar em tools/ghidra e criar symlink em tools/bin/analyzeHeadless"
+description = "Descompilação headless com limite de heap controlado"
+
+[[tools]]
+id = "jadx"
+name = "jadx"
+binary = "jadx"
+layer = "decompile"
+targets = ["mobile", "web"]
+ram_class = "high"
+max_heap_mb = 1536
+install_hint = "Baixar release oficial para tools/jadx e symlink em tools/bin/jadx"
+description = "Decompilador DEX/APK para código Java/Kotlin legível"
+
+[[tools]]
+id = "apktool"
+name = "apktool"
+binary = "apktool"
+layer = "extract"
+targets = ["mobile"]
+ram_class = "medium"
+max_heap_mb = 1024
+install_hint = "Baixar jar/wrapper para tools/bin/apktool"
+description = "Decodificação de recursos e AndroidManifest/Smali"
+
+[[tools]]
+id = "wasm2wat"
+name = "WABT (wasm2wat)"
+binary = "wasm2wat"
+layer = "decompile"
+targets = ["web"]
+ram_class = "low"
+install_hint = "sudo dnf install wabt"
+description = "Conversão de WebAssembly binário (.wasm) para formato textual (.wat)"
+
+[[tools]]
+id = "asar"
+name = "Electron ASAR"
+binary = "asar"
+layer = "extract"
+targets = ["web"]
+ram_class = "low"
+install_hint = "npm install -g @electron/asar"
+description = "Extração de pacotes Electron (.asar)"
+
+[[tools]]
+id = "ilspycmd"
+name = "ILSpy CLI"
+binary = "ilspycmd"
+layer = "decompile"
+targets = ["web", "native"]
+ram_class = "medium"
+install_hint = "dotnet tool install -g ilspycmd"
+description = "Decompilação de assemblies .NET"

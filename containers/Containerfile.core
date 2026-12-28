@@ -1,0 +1,21 @@
+# ReverseLab Core Container (on-demand, rootless Podman)
+# Network disabled by default at runtime: --network=none
+FROM fedora:43
+
+RUN dnf install -y --nodocs \
+    file \
+    binutils \
+    gdb \
+    strace \
+    ltrace \
+    rizin \
+    yara \
+    p7zip \
+    p7zip-plugins \
+    unzip \
+    python3 \
+    && dnf clean all
+
+RUN useradd -m -s /bin/bash analyst
+USER analyst
+WORKDIR /workspace

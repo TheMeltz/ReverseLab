@@ -1,0 +1,840 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} — ReverseLab{% endblock %}
+{% block layout %}
+{% set running_list = jobs_summary.running %}
+{% set running_kinds = jobs_summary.running_kinds %}
+{% set latest_err = jobs_summary.latest_error %}
+<div
+  class="workbench"
+  data-project-slug="{{ project.slug }}"
+  data-initial-running-ids="{% for j in running_list %}{{ j.id }}{% if not loop.last %},{% endif %}{% endfor %}"
+>
+  <!-- LEFT SECTION RAIL -->
+  <aside class="wb-rail" aria-label="Seções do projeto">
+    <a href="/" class="wb-back">&larr; Projetos</a>
+    <button type="button" class="wb-section-btn active" data-view-btn="overview">
+      <span>Resumo</span>
+    </button>
+
+    {% if mobile %}
+    <button type="button" class="wb-section-btn" data-view-btn="manifest">
+      <span>Manifest</span>
+      {% if mobile.manifest %}<span class="wb-count">{{ mobile.manifest.declared_permissions|length }}</span>{% endif %}
+    </button>
+    <button type="button" class="wb-section-btn" data-view-btn="mobile">
+      <span>DEX &amp; Classes</span>
+      <span class="wb-count">{% if dex_arch %}{{ "{:,}".format(dex_arch.total_classes) }}{% else %}{{ mobile.dex_count }} DEX{% endif %}</span>
+    </button>
+    <button type="button" class="wb-section-btn" data-view-btn="network">
+      <span>Rede &amp; Rotas</span>
+      <span class="wb-count">{{ mobile.top_domains|length }}</span>
+    </button>
+    {% endif %}
+
+    {% if native or web_data or (triage and (triage.elf or triage.wasm or triage.asar)) %}
+    <button type="button" class="wb-section-btn" data-view-btn="binary">
+      <span>Binário / Web</span>
+    </button>
+    {% endif %}
+
+    <button type="button" class="wb-section-btn" data-view-btn="code">
+      <span>Código &amp; XML</span>
+      <span class="wb-count">{{ artifacts.files|length }}</span>
+    </button>
+
+    <button type="button" class="wb-section-btn" data-view-btn="blueprint">
+      <span>Blueprint AI</span>
+      {% if has_blueprint %}<span class="wb-count">OK</span>{% endif %}
+    </button>
+
+    <button type="button" class="wb-section-btn" data-view-btn="notes">
+      <span>Notas</span>
+    </button>
+
+    <button type="button" class="wb-section-btn" data-view-btn="runs">
+      <span>Jobs &amp; Log</span>
+      <span class="wb-count">{{ jobs_summary.jobs|length + runs|length }}</span>
+    </button>
+  </aside>
+
+  <!-- CENTER FOCUSED CANVAS -->
+  <main class="wb-center">
+    <!-- PERSISTENT LIVE JOB CONSOLE BANNER -->
+    <div id="project-job-banner" class="job-banner" {% if not running_list %}hidden{% endif %} role="status">
+      <div class="job-banner-head">
+        <span class="job-banner-title">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="project-job-title">{% if running_list %}{{ running_list[0].label }}{% else %}Executando…{% endif %}</span>
+        </span>
+        <span class="job-banner-stage" id="project-job-stage">{% if running_list %}{{ running_list[0].stage }}{% endif %}</span>
+      </div>
+      <details class="job-log-details">
+        <summary>Ver saída em tempo real do servidor</summary>
+        <pre id="project-job-log" class="job-log-pre">{% if running_list %}{{ running_list[0].log_tail }}{% endif %}</pre>
+      </details>
+    </div>
+
+    <!-- PERSISTENT SERVER ERROR CONSOLE BANNER -->
+    {% set show_err_banner = err or latest_err %}
+    <div id="project-error-banner" class="err-banner" {% if not show_err_banner %}hidden{% endif %} role="alert">
+      <div class="err-banner-head">
+        <div class="err-banner-msg" id="project-error-msg">
+          {% if err %}{{ err }}{% elif latest_err %}{{ latest_err.label }}: {{ latest_err.error_message }}{% endif %}
+        </div>
+        <button type="button" class="btn btn-sm" id="project-error-dismiss">Ocultar</button>
+      </div>
+      <details id="project-error-log-wrap" class="job-log-details" {% if not (latest_err and latest_err.log_tail) %}hidden{% endif %}>
+        <summary>Detalhes técnicos / log do servidor</summary>
+        <pre id="project-error-log" class="job-log-pre">{% if latest_err %}{{ latest_err.log_tail }}{% endif %}</pre>
+      </details>
+    </div>
+
+    {% if msg %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% endif %}
+
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">{{ project.name }}</h1>
+        <p class="page-desc mono">
+          {{ project.slug }} · {{ project.target_type }} · {{ project.isolation }}
+          {% if project.sample_name %} · {{ project.sample_name }}{% endif %}
+          {% if project.sample_size %} ({{ (project.sample_size / 1048576)|round(2) }} MiB){% endif %}
+        </p>
+      </div>
+      <div class="tags">
+        {% if has_triage %}<a class="btn btn-sm" href="/projects/{{ project.slug }}/triage.md">triage.md</a>{% endif %}
+        {% if has_blueprint %}<a class="btn btn-sm" href="/projects/{{ project.slug }}/blueprint.md">BLUEPRINT.md</a>{% endif %}
+        {% if has_report %}<a class="btn btn-sm" href="/projects/{{ project.slug }}/report" target="_blank">Abrir report.html</a>{% endif %}
+      </div>
+    </div>
+
+    <!-- ==================== VIEW: OVERVIEW ==================== -->
+    <section class="wb-view active" data-view="overview">
+      {% if mobile %}
+      {% set mf = mobile.manifest or {} %}
+      {% set comps = mf.components or {} %}
+      {% set exp_total = (comps.get('activity', {}).get('exported_count', 0) + comps.get('service', {}).get('exported_count', 0) + comps.get('receiver', {}).get('exported_count', 0) + comps.get('provider', {}).get('exported_count', 0)) %}
+      <div class="summary-strip">
+        <div class="summary-cell">
+          <div class="summary-k">Package</div>
+          <div class="summary-v" title="{{ mf.package or '-' }}">{{ mf.package or project.sample_name or '-' }}</div>
+          <div class="summary-sub">v{{ mf.version_name or '?' }} · SDK {{ mf.min_sdk or '?' }}&rarr;{{ mf.target_sdk or '?' }}</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-k">Código DEX</div>
+          <div class="summary-v">{% if dex_arch %}{{ "{:,}".format(dex_arch.total_classes) }} classes{% else %}{{ mobile.dex_count }} DEX{% endif %}</div>
+          <div class="summary-sub">{% if dex_arch %}{{ "{:,}".format(dex_arch.total_methods) }} métodos{% else %}{{ (mobile.dex_total_bytes / 1048576)|round(1) }} MiB descomprimidos{% endif %}</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-k">Superfície Exportada</div>
+          <div class="summary-v">{{ exp_total }} componentes</div>
+          <div class="summary-sub">{{ (mf.deep_links or [])|length }} deep links · {{ mobile.dangerous_permissions|length }} perm. sensíveis</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-k">Rede &amp; YARA</div>
+          <div class="summary-v">{{ mobile.top_domains|length }} domínios</div>
+          <div class="summary-sub">{{ yara_grouped|length }} regras YARA · {{ artifacts.total_java_files }} .java</div>
+        </div>
+      </div>
+      {% elif native %}
+      {% set mit = native.mitigations or {} %}
+      <div class="summary-strip">
+        <div class="summary-cell">
+          <div class="summary-k">Arquitetura</div>
+          <div class="summary-v">{{ native.machine }}</div>
+          <div class="summary-sub">{{ native.elf_type }}</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-k">Mitigações</div>
+          <div class="summary-v">NX={{ mit.nx }} · PIE={{ mit.pie }}</div>
+          <div class="summary-sub">RELRO={{ mit.relro }} · Canary={{ mit.canary }}</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-k">Bibliotecas</div>
+          <div class="summary-v">{{ native.needed_libs|length }} NEEDED</div>
+          <div class="summary-sub">{{ 'stripped' if mit.stripped else 'com símbolos' }}</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-k">Imports Críticos</div>
+          <div class="summary-v">{{ native.interesting_imports|length }} funções</div>
+          <div class="summary-sub">{{ yara_grouped|length }} regras YARA</div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if triage %}
+      <div class="panel panel-body">
+        <dl class="kv">
+          <dt>Identificação (`file`)</dt><dd>{{ triage.file_type }}</dd>
+          <dt>Tamanho</dt><dd class="mono num">{{ "{:,}".format(triage.size_bytes) }} bytes ({{ (triage.size_bytes / 1048576)|round(2) }} MiB)</dd>
+          <dt>Entropia (Shannon)</dt>
+          <dd>
+            <code>{{ triage.entropy }}</code>
+            {% if triage.entropy_note %}
+              <span class="tag">{{ triage.entropy_note }}</span>
+            {% elif triage.packed_hint %}
+              <span class="tag tag-coral">possível packing (&ge; 7.2)</span>
+            {% else %}
+              <span class="tag tag-mint">normal</span>
+            {% endif %}
+          </dd>
+          <dt>SHA256</dt>
+          <dd>
+            <code>{{ triage.hashes.sha256 }}</code>
+            <button type="button" class="btn btn-sm" data-copy="{{ triage.hashes.sha256 }}" style="margin-left:0.35rem;">Copiar</button>
+          </dd>
+          <dt>SHA1</dt><dd><code>{{ triage.hashes.sha1 }}</code></dd>
+          <dt>MD5</dt><dd><code>{{ triage.hashes.md5 }}</code></dd>
+          {% if triage.archive %}
+          <dt>Container</dt>
+          <dd class="mono num">
+            {{ triage.archive.kind|upper }} · {{ "{:,}".format(triage.archive.entry_count) }} entradas ·
+            DEX={{ 'sim' if triage.archive.has_dex else 'não' }} ·
+            SO={{ 'sim' if triage.archive.has_native_libs else 'não' }}
+          </dd>
+          {% endif %}
+          <dt>Strings / Keywords</dt>
+          <dd>
+            <span class="mono num">{{ "{:,}".format(triage.indicators.printable_string_count) }} strings (&ge;6 chars)</span>
+            {% if triage.indicators.keyword_hits %}
+              <div class="tags" style="margin-top:0.35rem;">
+                {% for kw in triage.indicators.keyword_hits %}<span class="tag tag-amber">{{ kw }}</span>{% endfor %}
+              </div>
+            {% endif %}
+          </dd>
+        </dl>
+      </div>
+
+      {% if yara_grouped %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">Assinaturas YARA ({{ yara_grouped|length }} regras)</h2></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Regra</th><th>Hits</th><th>Arquivos afetados</th></tr></thead>
+            <tbody>
+              {% for y in yara_grouped %}
+              <tr>
+                <td><span class="tag tag-amber">{{ y.rule }}</span></td>
+                <td class="mono num">{{ y.count }}</td>
+                <td>
+                  {% if y.targets %}
+                    <div class="tags">{% for t in y.targets %}<code>{{ t }}</code>{% endfor %}</div>
+                  {% else %}<span class="muted">amostra principal</span>{% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if not mobile and triage.indicators.urls %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">URLs Extraídas ({{ triage.indicators.urls|length }})</h2></div>
+        <div class="panel-body">
+          <div class="tags">{% for u in triage.indicators.urls %}<code>{{ u }}</code>{% endfor %}</div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if not mobile and triage.indicators.ipv4 %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">IPv4 Extraídos ({{ triage.indicators.ipv4|length }})</h2></div>
+        <div class="panel-body">
+          <div class="tags">{% for ip in triage.indicators.ipv4 %}<code>{{ ip }}</code>{% endfor %}</div>
+        </div>
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="panel empty">
+        <h3>Projeto pronto para análise</h3>
+        <p>Clique em <strong>Rodar</strong> na etapa <strong>1. Triagem</strong> à direita. O progresso roda em segundo plano no servidor mesmo que você mude de aba.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- ==================== VIEW: MANIFEST (mobile) ==================== -->
+    {% if mobile %}
+    <section class="wb-view" data-view="manifest">
+      {% if mobile.manifest and mobile.manifest.package %}
+      {% set sf = mobile.manifest.security_flags %}
+      {% set comp = mobile.manifest.components %}
+      <div class="panel panel-body">
+        <dl class="kv">
+          <dt>Package</dt><dd><code>{{ mobile.manifest.package }}</code></dd>
+          <dt>Versão</dt><dd class="mono">{{ mobile.manifest.version_name or '-' }} (versionCode: {{ mobile.manifest.version_code or '-' }})</dd>
+          <dt>SDK</dt><dd class="mono num">minSdk {{ mobile.manifest.min_sdk }} · targetSdk {{ mobile.manifest.target_sdk }} · compileSdk {{ mobile.manifest.compile_sdk }}</dd>
+          <dt>Assinaturas</dt><dd>{% if mobile.signing_files %}{% for s in mobile.signing_files %}<code>{{ s }}</code> {% endfor %}{% else %}<span class="muted">não detectadas em META-INF/</span>{% endif %}</dd>
+          <dt>Postura Manifest</dt>
+          <dd class="tags">
+            <span class="tag {% if sf.debuggable %}tag-coral{% else %}tag-mint{% endif %}">debuggable={{ sf.debuggable }}</span>
+            {% if sf.allow_backup is not none %}<span class="tag {% if sf.allow_backup %}tag-amber{% else %}tag-mint{% endif %}">allowBackup={{ sf.allow_backup }}</span>{% endif %}
+            {% if sf.uses_cleartext_traffic is not none %}<span class="tag {% if sf.uses_cleartext_traffic %}tag-amber{% else %}tag-mint{% endif %}">cleartextTraffic={{ sf.uses_cleartext_traffic }}</span>{% endif %}
+            {% if sf.network_security_config %}<span class="tag tag-mint">networkSecurityConfig=True</span>{% endif %}
+            {% if sf.extract_native_libs is not none %}<span class="tag">extractNativeLibs={{ sf.extract_native_libs }}</span>{% endif %}
+            {% if sf.test_only %}<span class="tag tag-coral">testOnly=True</span>{% endif %}
+          </dd>
+        </dl>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Superfície de Ataque — Componentes Exportados</h2>
+          <input type="search" placeholder="Filtrar componente exportado…" data-filter-input="#exported-table">
+        </div>
+        <div class="table-scroll">
+          <table id="exported-table">
+            <thead><tr><th>Tipo</th><th>Classe Exportada</th><th>Ação</th></tr></thead>
+            <tbody>
+              {% set ns = namespace(count=0) %}
+              {% for k in ('activity', 'service', 'receiver', 'provider') %}
+                {% for cname in comp[k].exported %}
+                  {% set ns.count = ns.count + 1 %}
+                  <tr data-filter-item data-filter-text="{{ k }} {{ cname }}">
+                    <td><span class="tag {% if k == 'provider' or k == 'service' %}tag-amber{% else %}tag-steel{% endif %}">{{ k }}</span></td>
+                    <td><code>{{ cname }}</code></td>
+                    <td>
+                      {% if decompile_tools.jadx %}
+                        <button type="button" class="btn btn-sm" data-decompile-class="{{ cname }}">Decompilar Java</button>
+                      {% else %}
+                        <span class="muted">jadx ausente</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              {% endfor %}
+              {% if ns.count == 0 %}
+              <tr><td colspan="3" class="muted">Nenhum componente exportado detectado no AndroidManifest.xml.</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {% if mobile.manifest.deep_links %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">Deep Links &amp; Schemes ({{ mobile.manifest.deep_links|length }})</h2></div>
+        <div class="panel-body">
+          <div class="tags">{% for dl in mobile.manifest.deep_links %}<code>{{ dl }}</code>{% endfor %}</div>
+        </div>
+      </div>
+      {% endif %}
+      {% endif %}
+
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">Permissões Sensíveis ({{ mobile.dangerous_permissions|length }})</h2></div>
+          <div class="panel-body">
+            {% if mobile.dangerous_permissions %}
+              <div class="tags">{% for p in mobile.dangerous_permissions %}<span class="tag tag-amber">{{ p | replace('android.permission.', '') }}</span>{% endfor %}</div>
+            {% else %}<span class="muted">Nenhuma permissão sensível detectada.</span>{% endif %}
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2 class="panel-title">Demais Permissões ({{ (mobile.other_permissions or [])|length }})</h2></div>
+          <div class="panel-body">
+            {% if mobile.other_permissions %}
+              <div class="tags">{% for p in mobile.other_permissions %}<span class="tag">{{ p | replace('android.permission.', '') }}</span>{% endfor %}</div>
+            {% else %}<span class="muted">Nenhuma outra permissão.</span>{% endif %}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: DEX & CLASSES ==================== -->
+    <section class="wb-view" data-view="mobile">
+      {% if mobile.is_likely_split_base %}
+      <div class="alert alert-info">Base Split APK: 0 bibliotecas <code>.so</code> neste arquivo (ficam em <code>split_config.arm64_v8a.apk</code>).</div>
+      {% endif %}
+
+      <!-- On-demand single-class jadx decompiler -->
+      <div class="panel panel-body">
+        <form id="decompile-class-form" class="inline-form">
+          <input type="text" name="class_name" placeholder="Decompilar qualquer classe sob demanda (ex.: com.pacote.MainActivity)…" required>
+          <button type="submit" class="btn btn-primary" {% if not decompile_tools.jadx %}disabled{% endif %}>Decompilar com jadx</button>
+        </form>
+      </div>
+
+      {% if dex_arch %}
+      <div class="panel panel-body">
+        <h2 class="panel-title" style="margin-bottom:0.65rem;">
+          Arquitetura Real DEX ({{ dex_arch.dex_parsed_count }} DEX · {{ "{:,}".format(dex_arch.total_classes) }} classes · {{ "{:,}".format(dex_arch.total_methods) }} métodos)
+        </h2>
+        <div class="tags">
+          {% for role, cnt in dex_arch.roles.items() %}
+            <span class="tag tag-steel">{{ role }}: {{ "{:,}".format(cnt) }}</span>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if dex_arch.key_classes %}
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Classes-Chave Priorizadas ({{ dex_arch.key_classes|length }})</h2>
+          <input type="search" placeholder="Filtrar classe, papel ou método…" data-filter-input="#key-classes-table">
+        </div>
+        <div class="table-scroll">
+          <table id="key-classes-table">
+            <thead><tr><th>Papel</th><th>Classe &amp; Superclasse</th><th>Métodos (amostra)</th><th>DEX</th><th>Código</th></tr></thead>
+            <tbody>
+              {% for cls in dex_arch.key_classes %}
+              <tr data-filter-item data-filter-text="{{ cls.role }} {{ cls.name }} {{ cls.superclass }} {{ cls.methods | join(' ') }}">
+                <td><span class="tag tag-amber">{{ cls.role }}</span></td>
+                <td>
+                  <code>{{ cls.name }}</code>
+                  {% if cls.superclass %}<div class="muted mono" style="font-size:0.78rem;">extends {{ cls.superclass }}</div>{% endif %}
+                </td>
+                <td class="mono" style="font-size:0.78rem; color:var(--ink-2);">
+                  {{ cls.methods[:5] | join(', ') or '-' }}
+                  <span class="muted">({{ cls.method_refs }} refs)</span>
+                </td>
+                <td class="mono muted">{{ cls.dex }}</td>
+                <td>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-decompile-class="{{ cls.name }}"
+                    data-decompile-dex="{{ cls.dex }}"
+                    {% if not decompile_tools.jadx %}disabled{% endif %}
+                  >Java</button>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="alert alert-info">
+        Dica: rode <strong>3. Blueprint AI</strong> no inspetor à direita para indexar todas as classes, superclasses, papéis arquiteturais e métodos dos arquivos DEX.
+      </div>
+      {% endif %}
+
+      {% set pkgs_source = dex_arch.top_packages if dex_arch and dex_arch.top_packages else mobile.top_packages %}
+      {% if pkgs_source %}
+      {% set max_pkg = pkgs_source[0].classes %}
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Top Pacotes / Módulos ({{ pkgs_source|length }})</h2>
+          <input type="search" placeholder="Filtrar pacotes…" data-filter-input="#pkgs-table">
+        </div>
+        <div class="table-scroll">
+          <table id="pkgs-table">
+            <thead><tr><th>Pacote</th><th>Classes / Refs</th></tr></thead>
+            <tbody>
+              {% for pkg in pkgs_source %}
+              <tr data-filter-item data-filter-text="{{ pkg.package }}">
+                <td><code>{{ pkg.package }}</code></td>
+                <td class="mono num">
+                  <div class="bar-inline">
+                    <div class="bar-track"><div class="bar-fill" style="width:{{ ((pkg.classes / max_pkg) * 100)|round(1) }}%"></div></div>
+                    <span style="min-width:5ch;text-align:right;">{{ "{:,}".format(pkg.classes) }}</span>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if mobile.keywords %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">APIs &amp; Capacidades Detectadas nos DEX/SO</h2></div>
+        <div class="panel-body">
+          <div class="tags">{% for kw in mobile.keywords %}<span class="tag tag-steel">{{ kw }}</span>{% endfor %}</div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if mobile.native_libs %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">Bibliotecas Nativas Extraídas ({{ mobile.native_libs|length }})</h2></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Biblioteca</th><th>ABI</th><th>Arquitetura</th><th>Entropia</th><th>Bytes</th><th>SHA256</th></tr></thead>
+            <tbody>
+              {% for lib in mobile.native_libs %}
+              <tr>
+                <td><code>{{ lib.name }}</code></td>
+                <td>{{ lib.abi }}</td>
+                <td>{{ lib.machine }}</td>
+                <td class="mono num">{{ lib.entropy or '-' }}</td>
+                <td class="mono num">{{ "{:,}".format(lib.size_bytes) }}</td>
+                <td><code>{{ lib.sha256[:16] }}…</code></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- ==================== VIEW: NETWORK & APIS ==================== -->
+    <section class="wb-view" data-view="network">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Top Domínios {% if mobile.boilerplate_url_count %}<span class="muted">({{ mobile.boilerplate_url_count }} URLs XML ocultadas)</span>{% endif %}</h2>
+          <input type="search" placeholder="Filtrar domínios…" data-filter-input="#domains-table">
+        </div>
+        {% if mobile.top_domains %}
+        {% set max_dom = mobile.top_domains[0].count %}
+        <div class="table-scroll">
+          <table id="domains-table">
+            <thead><tr><th>Domínio</th><th>Ocorrências</th></tr></thead>
+            <tbody>
+              {% for d in mobile.top_domains %}
+              <tr data-filter-item data-filter-text="{{ d.domain }}">
+                <td><code>{{ d.domain }}</code></td>
+                <td class="mono num">
+                  <div class="bar-inline">
+                    <div class="bar-track"><div class="bar-fill" style="width:{{ ((d.count / max_dom) * 100)|round(1) }}%"></div></div>
+                    <span style="min-width:3ch;text-align:right;">{{ d.count }}</span>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty"><p>Nenhum domínio de aplicação encontrado.</p></div>
+        {% endif %}
+      </div>
+
+      {% if endpoints_grouped %}
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Endpoints &amp; Rotas Agrupados por Host</h2>
+          <input type="search" placeholder="Filtrar host ou rota…" data-filter-input="#endpoints-table">
+        </div>
+        <div class="table-scroll">
+          <table id="endpoints-table">
+            <thead><tr><th>Host</th><th>Rotas / Paths encontrados</th></tr></thead>
+            <tbody>
+              {% for ep in endpoints_grouped %}
+              <tr data-filter-item data-filter-text="{{ ep.host }} {{ ep.routes | join(' ') }}">
+                <td><code>{{ ep.host }}</code></td>
+                <td>
+                  <div class="tags">{% for r in ep.routes %}<code>{{ r }}</code>{% endfor %}</div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if mobile.ipv4 %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">IPv4 Validados ({{ mobile.ipv4|length }})</h2></div>
+        <div class="panel-body">
+          <div class="tags">{% for ip in mobile.ipv4 %}<code>{{ ip }}</code>{% endfor %}</div>
+        </div>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <!-- ==================== VIEW: BINARY / WEB ==================== -->
+    {% if native or web_data or (triage and (triage.elf or triage.wasm or triage.asar)) %}
+    <section class="wb-view" data-view="binary">
+      {% set elf_sec = native or (triage.elf.security if triage and triage.elf else None) %}
+      {% if elf_sec %}
+      {% set m = elf_sec.mitigations %}
+      <div class="panel panel-body">
+        <h2 class="panel-title" style="margin-bottom:0.75rem;">Postura de Segurança ELF</h2>
+        <div class="tags" style="margin-bottom:0.85rem;">
+          <span class="tag {% if m.nx %}tag-mint{% else %}tag-coral{% endif %}">NX={{ m.nx }}</span>
+          <span class="tag {% if m.pie %}tag-mint{% else %}tag-amber{% endif %}">PIE={{ m.pie }}</span>
+          <span class="tag {% if m.relro == 'Full' %}tag-mint{% else %}tag-amber{% endif %}">RELRO={{ m.relro }}</span>
+          <span class="tag {% if m.canary %}tag-mint{% else %}tag-amber{% endif %}">Canary={{ m.canary }}</span>
+          <span class="tag">{{ 'stripped' if m.stripped else 'com símbolos' }}</span>
+        </div>
+        <dl class="kv" style="margin-bottom:0.75rem;">
+          <dt>Arquitetura</dt><dd>{{ elf_sec.machine }} ({{ elf_sec.elf_type }}) · entry: <code>{{ elf_sec.entry_point or '-' }}</code></dd>
+          <dt>Libs NEEDED</dt><dd>{% if elf_sec.needed_libs %}{% for l in elf_sec.needed_libs %}<code>{{ l }}</code> {% endfor %}{% else %}-{% endif %}</dd>
+          <dt>Imports Críticos</dt><dd>{% if elf_sec.interesting_imports %}{% for fn in elf_sec.interesting_imports %}<span class="tag tag-amber">{{ fn }}</span> {% endfor %}{% else %}-{% endif %}</dd>
+        </dl>
+        {% if triage and triage.elf and triage.elf.header %}<pre>{{ triage.elf.header }}</pre>{% endif %}
+      </div>
+      {% endif %}
+
+      {% set wasm = (triage.wasm if triage and triage.wasm else (web_data if web_data and web_data.format == 'wasm' else None)) %}
+      {% if wasm %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">WebAssembly v{{ wasm.version }}</h2></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Seção</th><th>Bytes</th><th>Custom</th></tr></thead>
+            <tbody>{% for s in wasm.sections %}<tr><td><code>{{ s.name }}</code></td><td class="mono num">{{ s.size_bytes }}</td><td>{{ s.custom_name or '-' }}</td></tr>{% endfor %}</tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% set asar = (triage.asar if triage and triage.asar else (web_data if web_data and web_data.format == 'asar' else None)) %}
+      {% if asar %}
+      <div class="panel panel-body">
+        <h2 class="panel-title" style="margin-bottom:0.6rem;">Electron ASAR ({{ asar.entry_count }} entradas)</h2>
+        <div class="tags">{% for e in asar.entries_sample %}<code>{{ e }}</code>{% endfor %}</div>
+      </div>
+      {% endif %}
+
+      {% if web_data and web_data.format not in ('wasm', 'asar') %}
+      <div class="panel panel-body">
+        <h2 class="panel-title" style="margin-bottom:0.65rem;">Análise Web / Pacote ({{ web_data.format }})</h2>
+        {% if web_data.secret_patterns %}
+          <div class="tags" style="margin-bottom:0.6rem;">{% for s in web_data.secret_patterns %}<span class="tag tag-coral">{{ s }}</span>{% endfor %}</div>
+        {% endif %}
+        {% if web_data.urls %}
+          <div class="tags">{% for u in web_data.urls %}<code>{{ u }}</code>{% endfor %}</div>
+        {% endif %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <!-- ==================== VIEW: CODE & XML ARTIFACTS ==================== -->
+    <section class="wb-view" data-view="code">
+      {% if artifacts.files %}
+      <div class="code-split">
+        <div class="code-tree">
+          <div class="code-tree-search">
+            <input type="search" placeholder="Filtrar arquivos…" data-filter-input="#artifact-tree-list">
+          </div>
+          <div class="code-tree-list" id="artifact-tree-list">
+            {% for f in artifacts.files %}
+            <button
+              type="button"
+              class="artifact-btn {% if loop.first %}active{% endif %}"
+              data-artifact-path="{{ f.path }}"
+              data-filter-item
+              data-filter-text="{{ f.path }} {{ f.category }}"
+            >
+              <span>{{ f.name }}</span>
+              <span class="artifact-meta">{{ f.category }} · {{ "{:,}".format(f.size_bytes) }} B</span>
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="code-pane">
+          <div class="code-pane-head">
+            <div>
+              <strong class="mono" id="artifact-code-title" style="font-size:0.8rem;">{{ initial_artifact.path if initial_artifact else '' }}</strong>
+              <div class="muted mono" id="artifact-code-meta" style="font-size:0.76rem;">
+                {% if initial_artifact %}{{ "{:,}".format(initial_artifact.size_bytes) }} bytes{% if initial_artifact.truncated %} (truncado em 256 KiB){% endif %}{% endif %}
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm" data-copy-target="artifact-code-viewer">Copiar código</button>
+          </div>
+          <pre id="artifact-code-viewer" class="code-viewer">{{ initial_artifact.content if initial_artifact else 'Selecione um arquivo à esquerda.' }}</pre>
+        </div>
+      </div>
+      {% else %}
+      <div class="panel empty">
+        <h3>Nenhum código ou XML decodificado ainda</h3>
+        <p>Clique em <strong>4. Decompilar</strong> no painel à direita (ou decompile uma classe específica na aba <strong>DEX &amp; Classes</strong>) para explorar o código Java, <code>AndroidManifest.xml</code>, <code>strings.xml</code>, WAT ou disassembly Rizin aqui.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- ==================== VIEW: BLUEPRINT AI ==================== -->
+    <section class="wb-view" data-view="blueprint">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">System Blueprint (AI-ready)</h2>
+          <div class="tags">
+            {% if has_blueprint %}
+              <button type="button" class="btn btn-sm" data-copy-target="blueprint-md-raw">Copiar Markdown</button>
+              <a class="btn btn-sm" href="/projects/{{ project.slug }}/blueprint.md">Baixar .md</a>
+              <a class="btn btn-sm" href="/projects/{{ project.slug }}/blueprint.json">Baixar .json</a>
+            {% endif %}
+          </div>
+        </div>
+        <div class="panel-body">
+          {% if blueprint_md %}
+            <pre id="blueprint-md-raw" class="blueprint-pre">{{ blueprint_md }}</pre>
+          {% else %}
+            <div class="empty">
+              <h3>Blueprint não gerado</h3>
+              <p>Clique em <strong>3. Blueprint AI</strong> no inspetor à direita para destrinchar classes, métodos, rotas e contratos para uso por agentes de IA.</p>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: NOTES ==================== -->
+    <section class="wb-view" data-view="notes">
+      <div class="panel panel-body">
+        <form method="post" action="/projects/{{ project.slug }}/notes">
+          <textarea name="notes" class="notes">{{ notes }}</textarea>
+          <div style="margin-top:0.75rem; display:flex; justify-content:flex-end;">
+            <button class="btn btn-primary" type="submit">Salvar notes.md</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: JOBS & LOG ==================== -->
+    <section class="wb-view" data-view="runs">
+      {% if jobs_summary.jobs %}
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">Jobs em Background (Persistentes)</h2></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>#</th><th>Tarefa</th><th>Status</th><th>Etapa / Resultado</th><th>Início</th></tr></thead>
+            <tbody>
+              {% for j in jobs_summary.jobs %}
+              <tr>
+                <td class="mono num">#{{ j.id }}</td>
+                <td><strong>{{ j.label }}</strong></td>
+                <td>
+                  <span class="tag {% if j.status == 'ok' %}tag-mint{% elif j.status == 'running' %}tag-amber{% else %}tag-coral{% endif %}">
+                    {{ j.status }}
+                  </span>
+                </td>
+                <td>
+                  {% if j.status == 'error' or j.status == 'interrupted' %}
+                    <span style="color:var(--coral);">{{ j.error_message }}</span>
+                  {% elif j.result_summary %}
+                    <span>{{ j.result_summary }}</span>
+                  {% else %}
+                    <span class="muted">{{ j.stage }}</span>
+                  {% endif %}
+                  {% if j.log_tail %}
+                  <details class="job-log-details">
+                    <summary>Ver log</summary>
+                    <pre class="job-log-pre">{{ j.log_tail }}</pre>
+                  </details>
+                  {% endif %}
+                </td>
+                <td class="muted mono num">{{ j.started_at[11:19] }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="panel">
+        <div class="panel-head"><h2 class="panel-title">Histórico de Comandos</h2></div>
+        {% if runs %}
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Data</th><th>Tipo</th><th>Status</th><th>Comando</th></tr></thead>
+            <tbody>
+              {% for r in runs %}
+              <tr>
+                <td class="muted mono num">{{ r.created_at }}</td>
+                <td><code>{{ r.kind }}</code></td>
+                <td><span class="tag {% if r.status == 'ok' or r.status == 'exit:0' %}tag-mint{% else %}tag-coral{% endif %}">{{ r.status }}</span></td>
+                <td><code>{{ r.command or '-' }}</code></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty"><p>Sem execuções registradas.</p></div>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+
+  <!-- RIGHT INSPECTOR RAIL -->
+  <aside class="wb-inspector" aria-label="Inspetor de ações">
+    <div class="insp-group">
+      <div class="insp-title">Pipeline (Persistente)</div>
+
+      <div class="pipe-row">
+        <span class="pipe-label">
+          <span class="pipe-dot {% if 'triage' in running_kinds %}running{% elif has_triage %}done{% endif %}"></span>
+          <span>1. Triagem</span>
+        </span>
+        <form method="post" action="/projects/{{ project.slug }}/triage" data-job-kind="triage">
+          <button class="btn btn-sm {% if not has_triage %}btn-primary{% endif %}" type="submit" {% if 'triage' in running_kinds %}disabled aria-busy="true"{% endif %}>
+            {% if 'triage' in running_kinds %}<span class="spinner" aria-hidden="true"></span><span>Executando</span>{% elif has_triage %}Refazer{% else %}Rodar{% endif %}
+          </button>
+        </form>
+      </div>
+
+      <div class="pipe-row">
+        <span class="pipe-label">
+          <span class="pipe-dot {% if 'deep' in running_kinds %}running{% elif has_deep %}done{% endif %}"></span>
+          <span>2. Profunda</span>
+        </span>
+        <form method="post" action="/projects/{{ project.slug }}/deep" data-job-kind="deep">
+          <button class="btn btn-sm {% if has_triage and not has_deep %}btn-primary{% endif %}" type="submit" {% if 'deep' in running_kinds %}disabled aria-busy="true"{% endif %}>
+            {% if 'deep' in running_kinds %}<span class="spinner" aria-hidden="true"></span><span>Executando</span>{% elif has_deep %}Refazer{% else %}Rodar{% endif %}
+          </button>
+        </form>
+      </div>
+
+      <div class="pipe-row">
+        <span class="pipe-label">
+          <span class="pipe-dot {% if 'blueprint' in running_kinds %}running{% elif has_blueprint %}done{% endif %}"></span>
+          <span>3. Blueprint AI</span>
+        </span>
+        <form method="post" action="/projects/{{ project.slug }}/blueprint" data-job-kind="blueprint">
+          <button class="btn btn-sm {% if has_deep and not has_blueprint %}btn-primary{% endif %}" type="submit" {% if 'blueprint' in running_kinds %}disabled aria-busy="true"{% endif %}>
+            {% if 'blueprint' in running_kinds %}<span class="spinner" aria-hidden="true"></span><span>Executando</span>{% elif has_blueprint %}Atualizar{% else %}Gerar{% endif %}
+          </button>
+        </form>
+      </div>
+
+      <div class="pipe-row">
+        <span class="pipe-label">
+          <span class="pipe-dot {% if 'decompile' in running_kinds %}running{% elif has_decompile %}done{% endif %}"></span>
+          <span>4. Decompilar</span>
+        </span>
+        <form method="post" action="/projects/{{ project.slug }}/decompile" data-job-kind="decompile">
+          <button class="btn btn-sm" type="submit" {% if 'decompile' in running_kinds %}disabled aria-busy="true"{% endif %}>
+            {% if 'decompile' in running_kinds %}<span class="spinner" aria-hidden="true"></span><span>Executando</span>{% elif has_decompile %}Refazer{% else %}Executar{% endif %}
+          </button>
+        </form>
+      </div>
+
+      <div class="pipe-row">
+        <span class="pipe-label">
+          <span class="pipe-dot {% if 'report' in running_kinds %}running{% elif has_report %}done{% endif %}"></span>
+          <span>5. Relatório</span>
+        </span>
+        <form method="post" action="/projects/{{ project.slug }}/report" data-job-kind="report">
+          <button class="btn btn-sm" type="submit" {% if 'report' in running_kinds %}disabled aria-busy="true"{% endif %}>
+            {% if 'report' in running_kinds %}<span class="spinner" aria-hidden="true"></span><span>Executando</span>{% elif has_report %}Atualizar{% else %}Gerar{% endif %}
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="insp-group">
+      <div class="insp-title">Limites ativos</div>
+      <div class="pipe-row"><span class="muted">JVM heap</span><code class="num">{{ settings.java_heap_mb }}M</code></div>
+      <div class="pipe-row"><span class="muted">jadx threads</span><code class="num">{{ settings.jadx_threads }}</code></div>
+      <div class="pipe-row"><span class="muted">Podman RAM</span><code class="num">{{ settings.podman_memory_mb }}M</code></div>
+      <a href="/settings" class="btn btn-sm" style="margin-top:0.2rem;">Configurações</a>
+    </div>
+
+    <div class="insp-group">
+      <div class="insp-title">Shell isolado</div>
+      <pre style="font-size:0.76rem; max-height:105px;">{{ shell_cmd_preview }}</pre>
+      <button type="button" class="btn btn-sm" data-copy="{{ shell_cmd_preview }}">Copiar comando</button>
+    </div>
+
+    <div class="insp-group">
+      <div class="insp-title">Projeto</div>
+      <form method="post" action="/projects/{{ project.slug }}/delete" data-confirm="Remover permanentemente '{{ project.slug }}'?" style="margin:0;">
+        <button class="btn btn-danger btn-sm" type="submit" style="width:100%;">Excluir projeto</button>
+      </form>
+    </div>
+  </aside>
+</div>
+{% endblock %}

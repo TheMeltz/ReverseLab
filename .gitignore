@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+dist/
+build/
+
+# ReverseLab runtime data (projects and local DB stay isolated from git)
+projects/*
+!projects/.gitkeep
+data/
+*.db
+*.sqlite3
+
+# Local sample binaries (do not commit)
+*.apk
+*.aab
+*.ipa
+
+# Downloaded third-party tool payloads (install via tools/scripts/*)
+tools/jadx/
+tools/apktool/
+tools/rea/
+
+# Downloaded / heavy local binaries placed into tools/bin
+tools/bin/*
+!tools/bin/.gitkeep
+
+# OS / editors
+.DS_Store
+*.swp
+.vscode/
+.idea/

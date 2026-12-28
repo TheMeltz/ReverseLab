@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ReverseLab{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ app_version }}">
+</head>
+<body data-metrics-interval="{{ settings.metrics_interval_s }}">
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="/" class="brand">
+        <span class="brand-glyph" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"/>
+            <line x1="12" y1="19" x2="20" y2="19"/>
+          </svg>
+        </span>
+        <span>ReverseLab</span>
+      </a>
+      <nav class="topnav" aria-label="Navegação principal">
+        <a href="/" class="{% if active_nav == 'projects' %}active{% endif %}">Projetos</a>
+        <a href="/tools" class="{% if active_nav == 'tools' %}active{% endif %}">Ferramentas</a>
+        <a href="/system" class="{% if active_nav == 'system' %}active{% endif %}">Recursos</a>
+        <a href="/settings" class="{% if active_nav == 'settings' %}active{% endif %}">Configurações</a>
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <a
+        id="tb-active-jobs"
+        href="{% if global_running_jobs %}/projects/{{ global_running_jobs[0].project_slug }}{% else %}/{% endif %}"
+        class="job-pill"
+        {% if not global_running_jobs %}hidden{% endif %}
+      >
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="tb-active-jobs-text">
+          {% if global_running_jobs %}
+            {% if global_running_jobs|length == 1 %}
+              {{ global_running_jobs[0].project_slug }}: {{ global_running_jobs[0].stage or global_running_jobs[0].label }}
+            {% else %}
+              {{ global_running_jobs|length }} processos ativos
+            {% endif %}
+          {% endif %}
+        </span>
+      </a>
+
+      <a href="/system" class="meter-pill" title="Abrir monitor detalhado de CPU ({{ initial_metrics.cpu_cores_count }} núcleos) e RAM">
+        <span class="meter-item">
+          <span class="meter-label">CPU</span>
+          <span class="meter-track"><span id="tb-cpu-bar" class="meter-fill cpu {% if initial_metrics.cpu_percent >= 85 %}hot{% endif %}" style="width:{{ [2, initial_metrics.cpu_percent]|max }}%"></span></span>
+          <span id="tb-cpu-val">{{ initial_metrics.cpu_percent|round(0)|int }}%</span>
+        </span>
+        <span class="meter-item">
+          <span class="meter-label">RAM</span>
+          <span class="meter-track"><span id="tb-ram-bar" class="meter-fill ram {% if initial_metrics.ram.percent >= 85 %}hot{% endif %}" style="width:{{ [2, initial_metrics.ram.percent]|max }}%"></span></span>
+          <span id="tb-ram-val">{{ (initial_metrics.ram.used_mb / 1024)|round(1) }}/{{ (initial_metrics.ram.total_mb / 1024)|round(1) }}G</span>
+        </span>
+      </a>
+    </div>
+  </header>
+
+  {% block layout %}{% endblock %}
+
+  <script src="/static/app.js?v={{ app_version }}" defer></script>
+</body>
+</html>

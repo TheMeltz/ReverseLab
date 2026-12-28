@@ -1,0 +1,39 @@
+[project]
+name = "reverselab"
+version = "0.1.0"
+description = "Isolated per-project reverse engineering lab with shared on-demand tooling"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+web = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "jinja2>=3.1.4",
+    "python-multipart>=0.0.9",
+]
+analysis = [
+    "pyelftools>=0.31",
+    "pefile>=2023.2.7",
+]
+dev = [
+    "pytest>=8.0.0",
+    "httpx2",
+]
+
+[project.scripts]
+rlab = "rlab.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rlab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

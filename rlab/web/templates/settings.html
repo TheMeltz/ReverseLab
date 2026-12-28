@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Configurações — ReverseLab{% endblock %}
+{% block layout %}
+<main class="page">
+  {% if msg %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% endif %}
+
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Configurações</h1>
+      <p class="page-desc">Persistidas em <code>data/settings.json</code> e aplicadas automaticamente nas execuções.</p>
+    </div>
+  </div>
+
+  <form method="post" action="/settings">
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Decompilação (JVM / jadx / apktool)</h2></div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Limite de heap JVM (<code>-Xmx</code>)</div>
+          <div class="setting-desc">Memória máxima alocada para jadx e apktool.</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="java_heap_mb" min="512" max="3072" step="128" value="{{ settings.java_heap_mb }}" data-output="val-heap" data-unit=" MiB">
+          <span class="slider-val" id="val-heap">{{ settings.java_heap_mb }} MiB</span>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Threads do jadx</div>
+          <div class="setting-desc">Mais threads aceleram a decompilação, mas elevam o pico de RAM.</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="jadx_threads" min="1" max="8" step="1" value="{{ settings.jadx_threads }}" data-output="val-jadx-t" data-unit=" thr">
+          <span class="slider-val" id="val-jadx-t">{{ settings.jadx_threads }} thr</span>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Timeout do apktool</div>
+          <div class="setting-desc">Tempo máximo para decodificar Manifest e recursos (<code>-s</code>).</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="apktool_timeout_s" min="60" max="900" step="30" value="{{ settings.apktool_timeout_s }}" data-output="val-apktool-to" data-unit=" s">
+          <span class="slider-val" id="val-apktool-to">{{ settings.apktool_timeout_s }} s</span>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Timeout do jadx</div>
+          <div class="setting-desc">Tempo máximo para gerar o código Java/Kotlin.</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="jadx_timeout_s" min="120" max="1200" step="60" value="{{ settings.jadx_timeout_s }}" data-output="val-jadx-to" data-unit=" s">
+          <span class="slider-val" id="val-jadx-to">{{ settings.jadx_timeout_s }} s</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Isolamento &amp; Sandbox Podman</h2></div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Modo padrão para novos projetos</div>
+          <div class="setting-desc"><code>hybrid</code> usa Podman quando disponível, senão local.</div>
+        </div>
+        <select name="default_isolation">
+          <option value="hybrid" {% if settings.default_isolation == 'hybrid' %}selected{% endif %}>hybrid</option>
+          <option value="podman" {% if settings.default_isolation == 'podman' %}selected{% endif %}>podman</option>
+          <option value="local" {% if settings.default_isolation == 'local' %}selected{% endif %}>local</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Limite de RAM do container Podman</div>
+          <div class="setting-desc">Restringe o consumo máximo por execução isolada.</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="podman_memory_mb" min="512" max="3072" step="128" value="{{ settings.podman_memory_mb }}" data-output="val-pmem" data-unit=" MiB">
+          <span class="slider-val" id="val-pmem">{{ settings.podman_memory_mb }} MiB</span>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Limite de PIDs do container</div>
+          <div class="setting-desc">Protege contra fork bombs durante análise dinâmica.</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="podman_pids_limit" min="64" max="1024" step="64" value="{{ settings.podman_pids_limit }}" data-output="val-pids" data-unit=" pids">
+          <span class="slider-val" id="val-pids">{{ settings.podman_pids_limit }} pids</span>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Permitir rede no Podman</div>
+          <div class="setting-desc">Desativado por padrão (<code>--network=none</code>) para segurança.</div>
+        </div>
+        <label class="switch-label">
+          <input type="checkbox" name="podman_allow_network" {% if settings.podman_allow_network %}checked{% endif %}>
+          <span>Ativar rede (`slirp4netns`)</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Telemetria</h2></div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-name">Intervalo de atualização de CPU/RAM</div>
+          <div class="setting-desc">Frequência do polling em <code>/api/metrics</code>.</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" name="metrics_interval_s" min="1" max="10" step="1" value="{{ settings.metrics_interval_s }}" data-output="val-interval" data-unit=" s">
+          <span class="slider-val" id="val-interval">{{ settings.metrics_interval_s }} s</span>
+        </div>
+      </div>
+    </section>
+
+    <div style="display:flex; justify-content:flex-end;">
+      <button type="submit" class="btn btn-primary">Salvar Configurações</button>
+    </div>
+  </form>
+</main>
+{% endblock %}

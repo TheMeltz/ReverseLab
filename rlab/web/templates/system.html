@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Recursos — ReverseLab{% endblock %}
+{% block layout %}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Recursos do Sistema</h1>
+      <p class="page-desc">Telemetria em tempo real atualizada a cada <span class="mono">{{ settings.metrics_interval_s }}s</span>.</p>
+    </div>
+    <a href="/settings" class="btn btn-sm">Ajustar intervalo</a>
+  </div>
+
+  <div class="grid-2">
+    <section class="panel panel-body">
+      <div class="insp-title" style="border:none; padding:0; margin-bottom:0.4rem;">CPU Total ({{ metrics.cpu_cores_count }} núcleos)</div>
+      <div class="telemetry-stat" id="sys-cpu-pct">{{ metrics.cpu_percent }}%</div>
+      <div class="big-meter"><div id="sys-cpu-bar" class="big-meter-seg seg-cpu" style="width:{{ metrics.cpu_percent }}%"></div></div>
+      <div class="muted mono" id="sys-threads">{{ metrics.threads_running }} ativos / {{ metrics.threads_total }} threads</div>
+      <div class="muted mono" style="margin-top:0.2rem;">Load avg (1m / 5m / 15m): <span id="sys-load">{{ metrics.load_avg | join(' / ') }}</span></div>
+    </section>
+
+    <section class="panel panel-body">
+      <div class="insp-title" style="border:none; padding:0; margin-bottom:0.4rem;">Memória RAM</div>
+      <div style="display:flex; align-items:baseline; justify-content:space-between; gap:0.5rem;">
+        <div class="telemetry-stat" id="sys-ram-pct">{{ metrics.ram.percent }}%</div>
+        <div class="mono muted" id="sys-ram-used">{{ metrics.ram.used_mb }} / {{ metrics.ram.total_mb }} MiB</div>
+      </div>
+      <div class="big-meter">
+        <div id="sys-ram-bar" class="big-meter-seg seg-used" style="width:{{ metrics.ram.percent }}%"></div>
+        <div id="sys-ram-cache-bar" class="big-meter-seg seg-cached" style="width:0%"></div>
+      </div>
+      <div class="muted mono" id="sys-ram-detail">Livre: {{ metrics.ram.available_mb }} MiB · Cache/Buffers: {{ metrics.ram.cached_mb }} MiB</div>
+    </section>
+  </div>
+
+  <section class="panel panel-body">
+    <div class="insp-title" style="border:none; padding:0; margin-bottom:0.75rem;">Uso por núcleo (threads lógicas)</div>
+    <div class="core-grid" id="sys-core-grid">
+      {% for c in metrics.cpu_cores %}
+      <div class="core-box">
+        <div class="core-head"><span>Core {{ c.core }}</span><span>{{ c.percent }}%</span></div>
+        <div class="core-track"><div class="core-fill {% if c.percent >= 85 %}hot{% endif %}" style="width:{{ c.percent }}%"></div></div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel panel-body">
+    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:0.5rem;">
+      <div class="insp-title" style="border:none; padding:0;">Swap</div>
+      <div class="mono muted" id="sys-swap-pct">{{ metrics.swap.percent }}%</div>
+    </div>
+    <div class="big-meter"><div id="sys-swap-bar" class="big-meter-seg seg-swap" style="width:{{ metrics.swap.percent }}%"></div></div>
+    <div class="muted mono" id="sys-swap-detail">{{ metrics.swap.used_mb }} / {{ metrics.swap.total_mb }} MiB usados · {{ metrics.swap.free_mb }} MiB livres</div>
+  </section>
+</main>
+{% endblock %}

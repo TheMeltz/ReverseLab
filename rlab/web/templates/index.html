@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Projetos — ReverseLab{% endblock %}
+{% block layout %}
+<main class="page">
+  {% if msg %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="alert alert-err" role="alert">{{ err }}</div>{% endif %}
+
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Projetos</h1>
+      <p class="page-desc">Workspaces isolados em <code>projects/</code> com amostras read-only e execução persistente em background.</p>
+    </div>
+    <button type="button" class="btn btn-primary" data-open-dialog="new-project-modal">Novo Projeto Isolado</button>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <input type="search" placeholder="Filtrar projetos…" data-filter-input="#projects-table">
+      <span class="muted mono num">{{ project_rows|length }} {{ 'item' if project_rows|length == 1 else 'itens' }}</span>
+    </div>
+
+    {% if project_rows %}
+    <div class="table-scroll">
+      <table id="projects-table">
+        <thead>
+          <tr>
+            <th>Projeto</th>
+            <th>Alvo</th>
+            <th>Isolamento</th>
+            <th>Amostra</th>
+            <th>Estado</th>
+            <th>Criado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in project_rows %}
+          {% set p = row.project %}
+          <tr data-filter-item data-filter-text="{{ p.name }} {{ p.slug }} {{ p.target_type }} {{ p.sample_name or '' }}">
+            <td>
+              <a href="/projects/{{ p.slug }}"><strong>{{ p.name }}</strong></a>
+              <div class="muted mono" style="font-size:0.78rem;">{{ p.slug }}</div>
+            </td>
+            <td><span class="tag tag-steel">{{ p.target_type }}</span></td>
+            <td><span class="tag">{{ p.isolation }}</span></td>
+            <td>{% if p.sample_name %}<code>{{ p.sample_name }}</code>{% else %}<span class="muted">-</span>{% endif %}</td>
+            <td>
+              <div class="tags">
+                {% if row.is_running %}
+                  <span class="tag tag-amber"><span class="spinner" aria-hidden="true"></span>executando</span>
+                {% endif %}
+                {% if row.has_triage %}<span class="tag tag-mint">triagem</span>{% endif %}
+                {% if row.has_blueprint %}<span class="tag tag-amber">blueprint</span>{% endif %}
+                {% if row.has_report %}<a class="tag tag-steel" href="/projects/{{ p.slug }}/report" target="_blank">report</a>{% endif %}
+                {% if not row.is_running and not row.has_triage and not row.has_blueprint and not row.has_report %}<span class="tag">novo</span>{% endif %}
+              </div>
+            </td>
+            <td class="muted mono num">{{ p.created_at[:10] }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">
+      <h3>Nenhum projeto criado</h3>
+      <p>Envie um APK, ELF, WASM ou ASAR para criar um workspace isolado.</p>
+      <button type="button" class="btn btn-primary" data-open-dialog="new-project-modal">Criar primeiro projeto</button>
+    </div>
+    {% endif %}
+  </section>
+</main>
+
+<dialog id="new-project-modal" class="modal" aria-labelledby="new-project-title">
+  <div class="modal-head">
+    <h2 id="new-project-title">Novo Projeto Isolado</h2>
+    <button type="button" class="btn btn-sm" data-close-dialog>Fechar</button>
+  </div>
+  <div class="modal-body">
+    <form method="post" action="/projects" enctype="multipart/form-data">
+      <label class="field-label" for="name">Nome</label>
+      <input id="name" name="name" type="text" placeholder="ex.: analise-apk" required>
+
+      <div class="form-row">
+        <div>
+          <label class="field-label" for="target_type">Alvo</label>
+          <select id="target_type" name="target_type">
+            <option value="auto">auto (detectar)</option>
+            <option value="native">native (ELF/PE/Mach-O)</option>
+            <option value="mobile">mobile (APK/DEX/SO)</option>
+            <option value="web">web (JS/WASM/ASAR/JAR)</option>
+            <option value="firmware">firmware</option>
+            <option value="generic">generic</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="isolation">Isolamento</label>
+          <select id="isolation" name="isolation">
+            <option value="hybrid" {% if settings.default_isolation == 'hybrid' %}selected{% endif %}>hybrid</option>
+            <option value="podman" {% if settings.default_isolation == 'podman' %}selected{% endif %}>podman (--network=none)</option>
+            <option value="local" {% if settings.default_isolation == 'local' %}selected{% endif %}>local</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="field-label" for="sample">Amostra (read-only 0444)</label>
+      <input id="sample" name="sample" type="file">
+
+      <label class="field-label" for="description">Descrição</label>
+      <input id="description" name="description" type="text" placeholder="Opcional">
+
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-dialog>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Criar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

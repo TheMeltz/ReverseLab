@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Ferramentas — ReverseLab{% endblock %}
+{% block layout %}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">Ferramentas</h1>
+      <p class="page-desc">Catálogo compartilhado em <code>tools/bin/</code> e <code>PATH</code>.</p>
+    </div>
+    <span class="tag tag-mint num">{{ ok_count }} / {{ total }} disponíveis</span>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div class="filter-pills">
+        <a class="pill {% if not selected_layer and not selected_status %}active{% endif %}" href="/tools">todas</a>
+        {% for l in layers %}
+          <a class="pill {% if selected_layer == l %}active{% endif %}" href="/tools?layer={{ l }}{% if selected_status %}&status={{ selected_status }}{% endif %}">{{ l }}</a>
+        {% endfor %}
+        <a class="pill {% if selected_status == 'ok' %}active{% endif %}" href="/tools?status=ok{% if selected_layer %}&layer={{ selected_layer }}{% endif %}">ok</a>
+        <a class="pill {% if selected_status == 'missing' %}active{% endif %}" href="/tools?status=missing{% if selected_layer %}&layer={{ selected_layer }}{% endif %}">ausentes</a>
+      </div>
+      <input type="search" placeholder="Buscar ferramenta…" data-filter-input="#tools-table">
+    </div>
+
+    <div class="table-scroll">
+      <table id="tools-table">
+        <thead>
+          <tr><th>Ferramenta</th><th>Camada</th><th>RAM</th><th>Status</th><th>Caminho / Dica</th></tr>
+        </thead>
+        <tbody>
+          {% for t in tools %}
+          <tr data-filter-item data-filter-text="{{ t.name }} {{ t.id }} {{ t.layer }} {{ t.description }}">
+            <td><strong>{{ t.name }}</strong><div class="muted" style="font-size:0.76rem;">{{ t.description }}</div></td>
+            <td><span class="tag">{{ t.layer }}</span></td>
+            <td><span class="tag {% if t.ram_class == 'high' %}tag-amber{% endif %}">{{ t.ram_class }}</span></td>
+            <td>{% if t.available %}<span class="tag tag-mint">OK</span>{% else %}<span class="tag tag-coral">ausente</span>{% endif %}</td>
+            <td>{% if t.available %}<code>{{ t.resolved_path }}</code>{% else %}<span class="muted">{{ t.install_hint or '-' }}</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+{% endblock %}
